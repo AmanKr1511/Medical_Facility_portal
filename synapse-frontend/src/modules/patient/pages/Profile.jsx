@@ -78,6 +78,20 @@ export default function Profile() {
     setIsEditing(false);
   };
 
+  const handleOpenPasswordModal = () => {
+    setPasswordError('');
+    setPasswordSuccess('');
+    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    setShowPasswordModal(true);
+  };
+
+  const handleClosePasswordModal = () => {
+    setShowPasswordModal(false);
+    setPasswordError('');
+    setPasswordSuccess('');
+    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  };
+
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
     setPasswordError('');
@@ -102,18 +116,18 @@ export default function Profile() {
 
     setPasswordSubmitting(true);
     try {
-      await changePatientPassword({
+      const res = await changePatientPassword({
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
       });
-      setPasswordSuccess('Password changed successfully!');
+      setPasswordSuccess(res?.message || 'Password changed successfully!');
       setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
       setTimeout(() => {
         setShowPasswordModal(false);
         setPasswordSuccess('');
       }, 1800);
-    } catch {
-      setPasswordError('Failed to change password. Please try again.');
+    } catch (err) {
+      setPasswordError(err?.message || 'Failed to change password. Please try again.');
     } finally {
       setPasswordSubmitting(false);
     }
@@ -274,7 +288,7 @@ export default function Profile() {
             </p>
           </div>
         </div>
-        <Button onClick={() => setShowPasswordModal(true)}>
+        <Button onClick={handleOpenPasswordModal}>
           Change Password
         </Button>
       </div>
@@ -283,11 +297,7 @@ export default function Profile() {
       {showPasswordModal && (
         <Modal
           title="Change Password"
-          onClose={() => {
-            setShowPasswordModal(false);
-            setPasswordError('');
-            setPasswordSuccess('');
-          }}
+          onClose={handleClosePasswordModal}
         >
           {passwordSuccess ? (
             <div className="password-success-view">
@@ -319,6 +329,7 @@ export default function Profile() {
                     onChange={(e) =>
                       setPasswordForm((f) => ({ ...f, currentPassword: e.target.value }))
                     }
+                    autoFocus
                     required
                   />
                   <button
@@ -396,7 +407,7 @@ export default function Profile() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setShowPasswordModal(false)}
+                  onClick={handleClosePasswordModal}
                 >
                   Cancel
                 </Button>

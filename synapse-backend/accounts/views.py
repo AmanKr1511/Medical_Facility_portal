@@ -57,6 +57,64 @@ class LogoutView(APIView):
             )
         return Response({"detail": "Logged out."}, status=status.HTTP_200_OK)
 
+class ChangePasswordView(APIView):
+    """
+    POST /api/auth/change-password/
+    Allows an authenticated user to change their account password.
+    Accepts:
+      - current_password / currentPassword
+      - new_password / newPassword
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        current_password = (
+            request.data.get("current_password")
+            or request.data.get("currentPassword")
+            or request.data.get("old_password")
+            or request.data.get("oldPassword")
+            or ""
+        )
+        new_password = (
+            request.data.get("new_password")
+            or request.data.get("newPassword")
+            or ""
+        )
+
+        if not current_password or not new_password:
+            return Response(
+                {"detail": "Both current password and new password are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not user.check_password(current_password):
+            return Response(
+                {"detail": "Current password is incorrect."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if current_password == new_password:
+            return Response(
+                {"detail": "New password cannot be the same as the current password."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if len(new_password) < 6:
+            return Response(
+                {"detail": "New password must be at least 6 characters long."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user.set_password(new_password)
+        user.save()
+
+        return Response(
+            {"detail": "Password changed successfully."},
+            status=status.HTTP_200_OK,
+        )
+
+
 
 # ── Profile views ──────────────────────────────────────────────────────────
 

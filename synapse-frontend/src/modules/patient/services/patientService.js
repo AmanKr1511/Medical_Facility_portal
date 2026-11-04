@@ -72,12 +72,19 @@ export async function updatePatientProfile(updated) {
 }
 
 /**
- * @param {{ currentPassword?: string, newPassword?: string }} _params
+ * @param {{ currentPassword?: string, newPassword?: string }} params
  * @returns {Promise<{ success: boolean, message: string }>}
  */
-export async function changePatientPassword(_params) {
-  // Can be extended with a change password endpoint
-  return { success: true, message: 'Password changed successfully.' };
+export async function changePatientPassword(params) {
+  const payload = {
+    current_password: params.currentPassword || params.current_password,
+    new_password: params.newPassword || params.new_password,
+  };
+  const res = await api.post('/auth/change-password/', payload);
+  return {
+    success: true,
+    message: res?.detail || 'Password changed successfully.',
+  };
 }
 
 /** @returns {Promise<TimeSlot[]>} upcoming open slots to show on Home */
