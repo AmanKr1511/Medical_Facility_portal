@@ -9,11 +9,28 @@ export default function ReportsModal({
   const [selectedPreview, setSelectedPreview] = useState(null);
   const [downloadNotice, setDownloadNotice] = useState('');
 
+  const baseUrl = (window.__CONFIG__?.apiBaseUrl || '/api').replace(/\/+$/, '');
+
+  /** Build the inline-streaming URL for a report (for iframe/object preview). */
+  const getInlineUrl = (rep) => {
+    if (rep.db_id) {
+      return `${baseUrl}/clinical/reports/${rep.db_id}/inline/`;
+    }
+    // Fallback: use the raw file_url (may be a /media/ relative path)
+    if (rep.file_url) {
+      // If relative, prefix with origin so iframe can load it
+      if (rep.file_url.startsWith('/')) {
+        return window.location.origin + rep.file_url;
+      }
+      return rep.file_url;
+    }
+    return null;
+  };
+
   const handleDownload = (rep) => {
     setDownloadNotice(`Downloading "${rep.name}"...`);
 
     if (rep.db_id) {
-      const baseUrl = (window.__CONFIG__?.apiBaseUrl || '/api').replace(/\/+$/, '');
       const downloadUrl = `${baseUrl}/clinical/reports/${rep.db_id}/download/`;
       window.open(downloadUrl, '_blank');
     } else if (rep.file_url) {
@@ -42,6 +59,8 @@ export default function ReportsModal({
       /\.(png|jpe?g|webp)$/i.test(rep.file_url || '')
     );
   };
+
+  const hasSrc = (rep) => !!(rep.db_id || rep.file_url);
 
   return (
     <div className="modal-overlay" style={{ zIndex: 1100 }}>
@@ -152,19 +171,49 @@ export default function ReportsModal({
               </div>
 
               <div className="report-preview-body">
-                {selectedPreview.file_url ? (
+                {hasSrc(selectedPreview) ? (
                   isPdf(selectedPreview) ? (
-                    <div style={{ width: '100%', height: '520px', background: '#525659', borderRadius: '8px', overflow: 'hidden' }}>
-                      <iframe
-                        src={selectedPreview.file_url}
-                        title={selectedPreview.name}
-                        style={{ width: '100%', height: '100%', border: 'none' }}
-                      />
+                    /* PDF inline preview using <object> tag — more reliable than iframe for PDFs */
+                    <div style={{ width: '100%', height: '560px', background: '#525659', borderRadius: '8px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                      <object
+                        data={getInlineUrl(selectedPreview)}
+                        type="application/pdf"
+                        width="100%"
+                        height="100%"
+                        style={{ border: 'none', flex: 1 }}
+                        aria-label={`PDF preview: ${selectedPreview.name}`}
+                      >
+                        {/* Fallback content if browser can't render the PDF inline */}
+                        <div style={{ padding: '32px', textAlign: 'center', color: '#fff' }}>
+                          <Icon name="fileText" size={40} />
+                          <p style={{ marginTop: 12 }}>
+                            Your browser cannot display this PDF inline.
+                          </p>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            style={{ marginTop: 12 }}
+                            onClick={() => handleDownload(selectedPreview)}
+                          >
+                            <Icon name="download" size={14} /> Download PDF
+                          </Button>
+                          <div style={{ marginTop: 10 }}>
+                            <a
+                              href={getInlineUrl(selectedPreview)}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ color: '#93c5fd', fontSize: 13 }}
+                            >
+                              Open PDF in new tab ↗
+                            </a>
+                          </div>
+                        </div>
+                      </object>
                     </div>
                   ) : isImage(selectedPreview) ? (
                     <div style={{ textAlign: 'center', padding: '16px', background: '#f9fafb', borderRadius: '8px' }}>
                       <img
-                        src={selectedPreview.file_url}
+                        src={getInlineUrl(selectedPreview)}
                         alt={selectedPreview.name}
                         style={{ maxWidth: '100%', maxHeight: '520px', objectFit: 'contain', borderRadius: '4px' }}
                       />

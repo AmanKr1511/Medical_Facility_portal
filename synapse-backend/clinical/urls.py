@@ -18,6 +18,7 @@ from .views import (
     DoctorAvailabilityView,
     DoctorQueueView,
     DownloadPatientReportView,
+    InlinePatientReportView,
     ConsultationQRSessionView,
     GenerateQRUploadSessionView,
     PatientVisitHistoryView,
@@ -52,4 +53,5 @@ urlpatterns = [
     path("upload-session/<str:token>/", QRUploadSessionView.as_view(), name="clinical-upload-session-info"),
     path("upload-session/<str:token>/upload/", QRFileUploadView.as_view(), name="clinical-upload-session-upload"),
     path("reports/<int:report_id>/download/", DownloadPatientReportView.as_view(), name="clinical-report-download"),
+    path("reports/<int:report_id>/inline/", InlinePatientReportView.as_view(), name="clinical-report-inline"),
 ]

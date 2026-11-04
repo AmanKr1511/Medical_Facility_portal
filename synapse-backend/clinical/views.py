@@ -871,3 +871,36 @@ class DownloadPatientReportView(APIView):
             as_attachment=True,
             filename=report.report_name,
         )
+
+
+class InlinePatientReportView(APIView):
+    """
+    GET /api/clinical/reports/<report_id>/inline/
+    Streams the file inline so it can be previewed in the browser (iframe/object).
+    Unlike the download endpoint, this sets Content-Disposition: inline.
+    """
+    permission_classes = []
+    authentication_classes = []
+
+    def get(self, request, report_id):
+        import mimetypes
+        report = get_object_or_404(PatientReport, pk=report_id)
+        if not report.file:
+            return Response(
+                {"detail": "File not found on server."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        content_type = report.mime_type or ""
+        if not content_type:
+            content_type, _ = mimetypes.guess_type(report.report_name or "")
+        if not content_type:
+            content_type = "application/octet-stream"
+
+        file_obj = report.file.open("rb")
+        response = FileResponse(file_obj, content_type=content_type, as_attachment=False)
+        safe_name = (report.report_name or "report").replace('"', "")
+        response["Content-Disposition"] = 'inline; filename="' + safe_name + '"'
+        response["X-Frame-Options"] = "SAMEORIGIN"
+        response["Content-Security-Policy"] = "frame-ancestors 'self'"
+        return response
