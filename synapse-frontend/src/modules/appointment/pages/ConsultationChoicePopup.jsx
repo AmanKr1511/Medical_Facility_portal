@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { Button, Icon } from '../../../core/ui';
 
+import { getLocalISODate } from '../../../core/utils/date';
+
 /**
  * Full-screen consultation choice popup.
  * Triggered from the login page's "Consult" button.
@@ -13,7 +15,7 @@ import { Button, Icon } from '../../../core/ui';
 export default function ConsultationChoicePopup({ onClose }) {
   const navigate = useNavigate();
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = getLocalISODate();
 
   const handleConsultNow = () => {
     onClose();

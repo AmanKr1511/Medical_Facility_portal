@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useAsync } from '../../../core/hooks/useAsync';
 import { AsyncView, Button, Modal } from '../../../core/ui';
-import { getQueueMedicines } from '../services/pharmacistService';
+import { dispensePrescription, getQueueMedicines } from '../services/pharmacistService';
 
 const STATUS_GIVEN = 'given';
 const STATUS_UNAVAILABLE = 'unavailable';
@@ -11,6 +11,8 @@ export default function MedicinesModal({ entry, onClose, onGiven }) {
   const medicines = useAsync(() => getQueueMedicines(entry.id), [entry.id]);
   const [statusByName, setStatusByName] = useState(() => ({}));
   const [isDone, setIsDone] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const setStatus = (name, status) => {
     setStatusByName((prev) => {
@@ -22,6 +24,35 @@ export default function MedicinesModal({ entry, onClose, onGiven }) {
       }
       return next;
     });
+  };
+
+  const handleDone = async () => {
+    setSubmitError('');
+    setSubmitting(true);
+    try {
+      const rawMeds = Array.isArray(entry.rawMedicines) ? entry.rawMedicines : [];
+      const items = rawMeds
+        .filter((m) => m.medicine_id)
+        .map((m) => {
+          const displayName = `${m.name} ${m.strength || ''}`.trim();
+          const st = statusByName[displayName];
+          return {
+            medicine_id: m.medicine_id,
+            dispensed_quantity: st === STATUS_GIVEN ? (m.prescribed_quantity || 1) : 0,
+          };
+        });
+
+      await dispensePrescription(
+        entry.id,
+        items,
+        entry.paymentStatus || 'CREDIT_STUDENT'
+      );
+      setIsDone(true);
+    } catch (err) {
+      setSubmitError(err?.message || 'Failed to record dispensation.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleFinish = () => {
@@ -113,16 +144,22 @@ export default function MedicinesModal({ entry, onClose, onGiven }) {
                 })}
               </ul>
 
+              {submitError && (
+                <p className="state-msg" style={{ color: '#dc2626', marginTop: '8px' }}>
+                  {submitError}
+                </p>
+              )}
+
               <div className="med-modal-footer">
                 <span className="med-count-indicator">
                   {resolvedCount} of {medicines.data.length} marked
                   {resolvedCount > 0 ? ` · ${givenCount} given, ${unavailableCount} not available` : ''}
                 </span>
                 <Button
-                  disabled={resolvedCount === 0}
-                  onClick={() => setIsDone(true)}
+                  disabled={resolvedCount === 0 || submitting}
+                  onClick={handleDone}
                 >
-                  Done
+                  {submitting ? 'Saving...' : 'Done'}
                 </Button>
               </div>
             </div>
