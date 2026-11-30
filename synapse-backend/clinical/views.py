@@ -116,7 +116,7 @@ class PublicAppointmentBookView(APIView):
             ).aggregate(max_token=Max("token_number"))["max_token"] or 0
 
             token_number = max_token + 1
-            opd_number = f"OPD-{timezone.now().strftime('%m%d')}-{token_number:03d}"
+            opd_number = f"OPD-{timezone.localtime().strftime('%m%d')}-{token_number:03d}"
 
             appointment = Appointment.objects.create(
                 student=student_profile,
@@ -292,16 +292,20 @@ class DoctorQueueView(generics.ListAPIView):
     permission_classes = [IsDoctor]
 
     def get_queryset(self):
-        today = timezone.now().date()
+        from datetime import timedelta
+        from django.db.models import Q
+        today = timezone.localdate()
+        yesterday = today - timedelta(days=1)
         return (
             Appointment.objects.filter(
+                Q(appointment_date=today)
+                | Q(appointment_date=yesterday, status__in=["BOOKED", "IN_PROGRESS"]),
                 doctor=self.request.user.doctor_profile,
-                appointment_date=today,
-                status="BOOKED",
             )
-            .select_related("student", "doctor")
-            .prefetch_related("prescription")
-            .order_by("-is_emergency", "token_number")
+            .exclude(status="CANCELLED")
+            .select_related("student", "doctor", "medical_record", "prescription")
+            .prefetch_related("prescription__medicines__medicine")
+            .order_by("-is_emergency", "token_number", "id")
         )
 
 
@@ -382,8 +386,9 @@ class SubmitConsultationView(APIView):
                 defaults=record_defaults,
             )
 
-            # Create Prescription if medicines provided
-            if data["medicines"]:
+            # Create Prescription if medicines provided and routed to pharmacy (or always keep record)
+            deliver_to_pharmacy = data.get("deliver_to_pharmacy", True)
+            if data["medicines"] and deliver_to_pharmacy:
                 prescription, created = Prescription.objects.get_or_create(
                     appointment=appointment,
                     defaults={
@@ -391,22 +396,46 @@ class SubmitConsultationView(APIView):
                         "doctor": appointment.doctor,
                         "instructions": data["instructions"],
                         "payment_status": data["payment_status"],
+                        "status": "PENDING",
                     },
                 )
                 if not created:
                     prescription.instructions = data["instructions"]
                     prescription.payment_status = data["payment_status"]
-                    prescription.save(update_fields=["instructions", "payment_status"])
+                    prescription.status = "PENDING"
+                    prescription.save(update_fields=["instructions", "payment_status", "status"])
                     prescription.medicines.all().delete()
 
                 for med_data in data["medicines"]:
-                    medicine = Medicine.objects.get(pk=med_data["medicine_id"])
+                    medicine = None
+                    if med_data.get("medicine_id"):
+                        medicine = Medicine.objects.filter(pk=med_data["medicine_id"]).first()
+                    if medicine is None:
+                        med_name = (med_data.get("name") or "").strip()
+                        med_strength = (med_data.get("strength") or "").strip()
+                        qs = Medicine.objects.filter(name__iexact=med_name)
+                        if med_strength:
+                            compact_strength = med_strength.replace(" ", "").lower()
+                            medicine = next(
+                                (m for m in qs if m.strength.replace(" ", "").lower() == compact_strength),
+                                qs.first(),
+                            )
+                        else:
+                            medicine = qs.first()
+                        if medicine is None:
+                            medicine = Medicine.objects.create(
+                                name=med_name,
+                                generic_name=med_name,
+                                form=med_data.get("form") or "Tablet",
+                                strength=med_strength or "Standard",
+                            )
+
                     PrescriptionMedicine.objects.create(
                         prescription=prescription,
                         medicine=medicine,
-                        dosage_frequency=med_data["dosage_frequency"],
-                        duration_days=med_data["duration_days"],
-                        prescribed_quantity=med_data["prescribed_quantity"],
+                        dosage_frequency=med_data.get("dosage_frequency") or "1-0-1",
+                        duration_days=med_data.get("duration_days") or 3,
+                        prescribed_quantity=med_data.get("prescribed_quantity") or 1,
                     )
 
             # Mark appointment completed

@@ -40,16 +40,19 @@ export async function getCurrentQueue() {
       return {
         id,
         tokenNumber: item.token_number,
+        opdNumber: item.opd_number || '',
         studentName: item.patient_name,
         rollNo: item.roll_no,
         doctorName: item.doctor_name,
+        status: item.status,
+        paymentStatus: item.payment_status || 'CREDIT_STUDENT',
         time: formatTimeDisplay(item.prescribed_at) || '10:00 AM',
         medicines: medicineNames,
         rawMedicines: item.medicines,
       };
     });
 
-    return queue.length ? queue : mockQueue;
+    return queue;
   } catch {
     return mockQueue;
   }
@@ -106,6 +109,18 @@ export async function getStudentMedicines(studentId) {
   }
 }
 
+/** @returns {Promise<{ success: boolean, message?: string }>} dispense prescription and remove from queue */
+export async function dispensePrescription(prescriptionId, items, paymentStatus = 'CREDIT_STUDENT') {
+  if (!/^\d+$/.test(String(prescriptionId))) {
+    return { success: true };
+  }
+  return api.post(`/pharmacy/dispense/${prescriptionId}/`, {
+    items,
+    payment_status: paymentStatus,
+    mark_completed: true,
+  });
+}
+
 /** @returns {Promise<OPDRecord[]>} OPD history records, filtered by OPD number if provided */
 export async function getOPDHistory(opdNumber) {
   const query = opdNumber ? `?opd_number=${encodeURIComponent(opdNumber)}` : '';
@@ -113,9 +128,24 @@ export async function getOPDHistory(opdNumber) {
   const list = Array.isArray(data) ? data : [];
 
   return list.map((item) => ({
-    opdNumber: item.opd_number,
+    id: String(item.id),
+    opdNumber: item.opd_number || '—',
     patientName: item.patient_name,
+    rollNo: item.roll_no || '-',
+    age: item.age || '-',
+    gender: item.gender || '-',
+    department: item.program || item.department || '-',
+    patientCategory: item.patient_category || 'Student',
+    fatherHusbandName: item.father_husband_name || '-',
     doctorName: item.doctor_name,
     visitTime: item.date || '—',
+    appointmentTime: formatTimeDisplay(item.appointment_time),
+    complaint: item.complaint || 'Routine consultation',
+    diagnosis: item.diagnosis || 'Routine consultation',
+    examination: item.examination || {},
+    doctorNotes: item.doctor_notes || '',
+    selectedTests: Array.isArray(item.selected_tests) ? item.selected_tests : [],
+    prescriptionStatus: item.prescription_status || '',
+    medicines: Array.isArray(item.medicines) ? item.medicines : [],
   }));
 }

@@ -18,7 +18,10 @@ export default function PharmacistHome() {
 
   const handleMedicineGiven = (id) => {
     setCompletedIds((prev) => new Set([...prev, id]));
+    queue.reload();
   };
+
+  const visibleEntries = (queue.data ?? []).filter((entry) => !completedIds.has(entry.id));
 
   return (
     <div className="pharmacist-page">
@@ -46,7 +49,7 @@ export default function PharmacistHome() {
         <div className="card queue-card">
           <AsyncView loading={queue.loading} error={queue.error} onRetry={queue.reload}>
             <CurrentQueue
-              entries={queue.data ?? []}
+              entries={visibleEntries}
               onGiveMedicine={setSelected}
               completedIds={completedIds}
             />

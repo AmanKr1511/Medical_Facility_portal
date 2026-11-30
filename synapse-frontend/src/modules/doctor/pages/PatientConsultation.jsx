@@ -15,20 +15,19 @@ import ReportsModal from '../components/ReportsModal';
 import SaveTemplateModal from '../components/SaveTemplateModal';
 
 import {
-
   finalizeOpdSlip,
-
   getAppointmentById,
-
   getAppointments,
-
   getTemplates,
-
+  saveAppointments,
   updateAppointmentConsultation,
-
   updateAppointmentStatus,
-
 } from '../services/doctorStore';
+import {
+  fetchDoctorQueue,
+  submitBackendConsultation,
+  updateBackendAppointmentStatus,
+} from '../services/doctorService';
 
 import { AVAILABLE_MEDICINES, AVAILABLE_TESTS } from '../services/mock';
 
@@ -121,14 +120,11 @@ export default function PatientConsultation() {
 
 
   useEffect(() => {
-    let apt = getAppointmentById(appointmentId);
-    if (!apt) {
-      const all = getAppointments();
-      apt = all.find((a) => String(a.id) === String(appointmentId) || String(a.opdNumber) === String(appointmentId));
-    }
-    if (apt) {
+    const applyAppointment = (apt) => {
+      if (!apt) return;
       if (apt.status !== 'In Progress' && apt.status !== 'Completed') {
         updateAppointmentStatus(apt.id, 'In Progress');
+        updateBackendAppointmentStatus(apt.id, 'In Progress').catch(() => {});
         apt.status = 'In Progress';
       }
       setAppointment(apt);
@@ -140,7 +136,35 @@ export default function PatientConsultation() {
       if (Array.isArray(apt.reports) && apt.reports.length > 0) {
         setAppointmentReports(apt.reports);
       }
+    };
+
+    let apt = getAppointmentById(appointmentId);
+    if (!apt || String(apt.id) !== String(appointmentId)) {
+      const all = getAppointments();
+      apt = all.find(
+        (a) => String(a.id) === String(appointmentId) || String(a.opdNumber) === String(appointmentId)
+      );
     }
+
+    if (apt && String(apt.id) === String(appointmentId)) {
+      applyAppointment(apt);
+    } else {
+      // Fetch from backend queue if not present in localStorage
+      fetchDoctorQueue()
+        .then((backendList) => {
+          if (Array.isArray(backendList) && backendList.length > 0) {
+            saveAppointments(backendList);
+            const matched = backendList.find(
+              (a) => String(a.id) === String(appointmentId) || String(a.opdNumber) === String(appointmentId)
+            );
+            applyAppointment(matched || apt);
+          } else {
+            applyAppointment(apt);
+          }
+        })
+        .catch(() => applyAppointment(apt));
+    }
+
     const tpls = getTemplates();
     setTemplates(tpls);
     if (tpls.length > 0) {
@@ -431,57 +455,81 @@ export default function PatientConsultation() {
 
 
   // Finalize OPD Slip
-
   const handleFinalizeOpd = async (opdPayload) => {
+    const deliverToPharmacy =
+      opdPayload.deliveryOption === 'pharmacist' ||
+      opdPayload.deliveryOption === 'pharmacy' ||
+      opdPayload.deliveryOption === 'both';
 
-    // 1. Update appointment record
+    // 1. Submit consultation to Django/PostgreSQL backend when using a real DB appointment
+    if (/^\d+$/.test(String(appointment.id))) {
+      const consultationPayload = {
+        complaints: Array.isArray(appointment.complaints)
+          ? appointment.complaints
+          : appointment.complaints
+          ? [{ complaint: String(appointment.complaints), duration: 'Today' }]
+          : [],
+        examination: examination || {},
+        symptoms: '',
+        diagnosis: (diagnosis || '').trim() || 'Routine OPD Consultation',
+        doctor_notes: notes || '',
+        diagnostic_reports: appointmentReports || [],
+        selected_tests: selectedTests || [],
+        instructions: notes || '',
+        payment_status:
+          (appointment.patientCategory || '').toLowerCase() === 'cash'
+            ? 'PAID_CASH'
+            : 'CREDIT_STUDENT',
+        deliver_to_pharmacy: deliverToPharmacy,
+        medicines: (prescriptions || []).map((med) => {
+          const times = parseInt(med.timesPerDay, 10) || 1;
+          const days = parseInt(med.days, 10) || 3;
+          const doseNum = parseInt(med.dose, 10) || 1;
+          const freqLabel =
+            times === 3 ? '1-1-1' : times === 2 ? '1-0-1' : times === 1 ? '1-0-0' : `${times}x/day`;
+          return {
+            name: med.name,
+            strength: med.strength || '',
+            dosage_frequency: `${freqLabel}${med.instructions ? ` (${med.instructions})` : ''}`,
+            duration_days: days,
+            prescribed_quantity: Math.max(1, doseNum * times * days),
+          };
+        }),
+      };
 
+      try {
+        await submitBackendConsultation(appointment.id, consultationPayload);
+      } catch (err) {
+        setBannerMessage(`Failed to save OPD slip to database: ${err?.message || 'Unknown error'}`);
+        setShowOpdModal(false);
+        return;
+      }
+    }
+
+    // 2. Update local doctorStore appointment record & route OPD Slip
     updateAppointmentConsultation(appointment.id, {
-
       examination,
-
       diagnosis,
-
       prescriptions,
-
       selectedTests,
-
       notes,
-
     });
 
-
-
-    // 2. Finalize and route OPD Slip
-
     finalizeOpdSlip(appointment.id, opdPayload, opdPayload.deliveryOption);
-
-
 
     setShowOpdModal(false);
 
     // 3. Return to Doctor Dashboard
-
     const destinationLabel =
-
       opdPayload.deliveryOption === 'pharmacist'
-
         ? 'pharmacist'
-
         : opdPayload.deliveryOption === 'patient'
-
         ? 'patient'
-
         : 'both pharmacist and patient';
 
-
-
     navigate('/doctor', {
-
       state: { notice: `OPD Slip finalized and sent to ${destinationLabel}.` },
-
     });
-
   };
 
 

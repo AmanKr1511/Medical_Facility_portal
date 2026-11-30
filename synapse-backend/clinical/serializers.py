@@ -76,14 +76,34 @@ class AppointmentListSerializer(serializers.ModelSerializer):
     doctor_specialization = serializers.CharField(source="doctor.specialization", read_only=True)
     patient_category = serializers.SerializerMethodField()
     has_prescription = serializers.SerializerMethodField()
+    age = serializers.SerializerMethodField()
+    gender = serializers.CharField(source="student.gender", read_only=True)
+    department = serializers.CharField(source="student.department", read_only=True)
+    program = serializers.CharField(source="student.program", read_only=True)
+    hostel = serializers.CharField(source="student.hostel", read_only=True)
+    phone = serializers.CharField(source="student.phone", read_only=True)
+    allergies = serializers.CharField(source="student.allergies", read_only=True)
+    current_medicines = serializers.CharField(source="student.current_medicines", read_only=True)
+    past_illness = serializers.CharField(source="student.past_illness", read_only=True)
+    father_husband_name = serializers.CharField(source="student.emergency_contact_name", read_only=True)
+    diagnosis = serializers.SerializerMethodField()
+    examination = serializers.SerializerMethodField()
+    doctor_notes = serializers.SerializerMethodField()
+    selected_tests = serializers.SerializerMethodField()
+    complaints = serializers.SerializerMethodField()
+    prescribed_medicines = serializers.SerializerMethodField()
 
     class Meta:
         model = Appointment
         fields = [
             "id", "token_number", "opd_number", "doctor_name", "doctor_specialization",
             "patient_name", "roll_no", "patient_category",
+            "age", "gender", "department", "program", "hostel", "phone",
+            "allergies", "current_medicines", "past_illness", "father_husband_name",
             "appointment_date", "appointment_time",
             "status", "is_emergency", "reason", "has_prescription",
+            "diagnosis", "examination", "doctor_notes", "selected_tests",
+            "complaints", "prescribed_medicines",
         ]
 
     def get_patient_category(self, obj):
@@ -96,6 +116,36 @@ class AppointmentListSerializer(serializers.ModelSerializer):
 
     def get_has_prescription(self, obj):
         return hasattr(obj, "prescription")
+
+    def get_age(self, obj):
+        dob = getattr(obj.student, "date_of_birth", None)
+        if not dob:
+            return 21
+        from django.utils import timezone
+        today = timezone.localdate()
+        return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+
+    def get_diagnosis(self, obj):
+        return obj.medical_record.diagnosis if hasattr(obj, "medical_record") else ""
+
+    def get_examination(self, obj):
+        return obj.medical_record.examination if hasattr(obj, "medical_record") else None
+
+    def get_doctor_notes(self, obj):
+        return obj.medical_record.doctor_notes if hasattr(obj, "medical_record") else ""
+
+    def get_selected_tests(self, obj):
+        return obj.medical_record.selected_tests if hasattr(obj, "medical_record") else []
+
+    def get_complaints(self, obj):
+        if hasattr(obj, "medical_record") and obj.medical_record.complaints:
+            return obj.medical_record.complaints
+        return [{"complaint": obj.reason, "duration": "Today"}] if obj.reason else []
+
+    def get_prescribed_medicines(self, obj):
+        if hasattr(obj, "prescription"):
+            return VisitMedicineSerializer(obj.prescription.medicines.all(), many=True).data
+        return []
 
 
 class AppointmentStatusUpdateSerializer(serializers.ModelSerializer):
@@ -120,10 +170,18 @@ class AppointmentStatusUpdateSerializer(serializers.ModelSerializer):
 # ── Medical Record / Consultation ─────────────────────────────────────────
 
 class PrescriptionMedicineWriteSerializer(serializers.Serializer):
-    medicine_id = serializers.IntegerField()
-    dosage_frequency = serializers.CharField(max_length=100)
+    medicine_id = serializers.IntegerField(required=False, allow_null=True)
+    name = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    strength = serializers.CharField(max_length=50, required=False, allow_blank=True, default="")
+    form = serializers.CharField(max_length=50, required=False, allow_blank=True, default="Tablet")
+    dosage_frequency = serializers.CharField(max_length=100, required=False, allow_blank=True, default="1-0-1")
     duration_days = serializers.IntegerField(min_value=1, default=3)
-    prescribed_quantity = serializers.IntegerField(min_value=1)
+    prescribed_quantity = serializers.IntegerField(min_value=1, default=1)
+
+    def validate(self, data):
+        if not data.get("medicine_id") and not (data.get("name") or "").strip():
+            raise serializers.ValidationError("Either medicine_id or name is required.")
+        return data
 
 
 class ConsultationWriteSerializer(serializers.Serializer):

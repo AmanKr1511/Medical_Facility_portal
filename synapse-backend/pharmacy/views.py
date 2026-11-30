@@ -37,17 +37,19 @@ class PharmacistQueueView(generics.ListAPIView):
     permission_classes = [IsPharmacistOrAdmin]
 
     def get_queryset(self):
-        today = timezone.now().date()
+        from django.db.models import Q
+        today = timezone.localdate()
         return (
             Prescription.objects.filter(
+                Q(appointment__appointment_date=today) | Q(prescribed_at__date=today),
                 status__in=["PENDING", "PARTIAL"],
-                appointment__appointment_date=today,
             )
             .select_related("appointment", "student", "doctor")
             .prefetch_related("medicines__medicine")
             .order_by(
-                "-appointment__is_emergency",  # emergencies first
+                "-appointment__is_emergency",
                 "appointment__token_number",
+                "-prescribed_at",
             )
         )
 
@@ -125,11 +127,13 @@ class DispensePrescriptionView(APIView):
                     rx_med.pharmacist_notes = data["notes"]
                 rx_med.save(update_fields=["dispensed_quantity", "pharmacist_notes"])
 
-                # Deduct inventory (FEFO batch already specified by pharmacist)
+                # Deduct inventory (FEFO batch) when a batch with stock is available
                 pharmacist_profile = getattr(request.user, "pharmacist_profile", None)
-                batch.quantity -= qty
-                batch.updated_by = pharmacist_profile
-                batch.save(update_fields=["quantity", "updated_by", "updated_at"])
+                if batch is not None and qty > 0:
+                    deduct = min(batch.quantity, qty)
+                    batch.quantity -= deduct
+                    batch.updated_by = pharmacist_profile
+                    batch.save(update_fields=["quantity", "updated_by", "updated_at"])
 
             # Determine overall prescription status
             all_lines = list(prescription.medicines.all())
@@ -138,7 +142,7 @@ class DispensePrescriptionView(APIView):
             )
             any_dispensed = any(pm.dispensed_quantity > 0 for pm in all_lines)
 
-            if all_dispensed:
+            if all_dispensed or data.get("mark_completed", True):
                 prescription.status = "DISPENSED"
             elif any_dispensed:
                 prescription.status = "PARTIAL"
@@ -197,8 +201,12 @@ class PharmacistOPDHistoryView(generics.ListAPIView):
     permission_classes = [IsPharmacistOrAdmin]
 
     def get_queryset(self):
-        opd_number = self.request.query_params.get("opd_number")
-        qs = Appointment.objects.select_related("student", "doctor", "medical_record").prefetch_related("prescription__medicines")
+        opd_number = (self.request.query_params.get("opd_number") or "").strip()
+        qs = (
+            Appointment.objects.select_related("student", "doctor", "medical_record", "prescription")
+            .prefetch_related("prescription__medicines__medicine")
+            .filter(status="COMPLETED")
+        )
         if opd_number:
-            qs = qs.filter(opd_number=opd_number)
-        return qs.order_by("-appointment_date", "-appointment_time")
+            qs = qs.filter(opd_number__icontains=opd_number)
+        return qs.order_by("-appointment_date", "-appointment_time", "-id")

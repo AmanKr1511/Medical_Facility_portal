@@ -8,8 +8,13 @@ import {
   getDoctorStats,
   rescheduleAllAppointments,
   rescheduleCurrentAppointment,
+  saveAppointments,
   updateAppointmentStatus,
 } from '../services/doctorStore';
+import {
+  fetchDoctorQueue,
+  updateBackendAppointmentStatus,
+} from '../services/doctorService';
 
 export default function DoctorDashboard() {
   const navigate = useNavigate();
@@ -43,6 +48,19 @@ export default function DoctorDashboard() {
     setAppointments(list);
     setStats(getDoctorStats(list));
 
+    // Sync with live PostgreSQL queue from Django backend
+    fetchDoctorQueue()
+      .then((backendList) => {
+        if (Array.isArray(backendList)) {
+          const synced = saveAppointments(backendList);
+          setAppointments(synced);
+          setStats(getDoctorStats(synced));
+        }
+      })
+      .catch(() => {
+        // Fallback to localStorage/mock if backend is unavailable
+      });
+
     const handleStorage = (e) => {
       if (e.key === 'synapse.doctor.appointments') {
         const updated = getAppointments();
@@ -64,6 +82,7 @@ export default function DoctorDashboard() {
     const updated = updateAppointmentStatus(id, newStatus);
     setAppointments(updated);
     setStats(getDoctorStats(updated));
+    updateBackendAppointmentStatus(id, newStatus).catch(() => {});
   };
 
   const handleView = (aptId) => {

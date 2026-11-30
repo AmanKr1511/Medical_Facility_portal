@@ -1,4 +1,5 @@
 import { api } from '../../../core/api/client';
+import { getLocalISODate } from '../../../core/utils/date';
 import { mockDoctors } from './mock';
 
 function to24HourTime(str) {
@@ -39,7 +40,7 @@ export async function getDoctors() {
     const nextDates = [0, 1, 2, 3, 4].map((offset) => {
       const d = new Date(today);
       d.setDate(today.getDate() + offset);
-      return d.toISOString().split('T')[0];
+      return getLocalISODate(d);
     });
 
     return doctors.map((doc, idx) => {
@@ -138,7 +139,7 @@ export async function submitAppointment(payload) {
     formData.append('emergency_contact_name', payload.emergencyContactName?.trim() || '');
     formData.append('emergency_contact_phone', payload.emergencyContactPhone?.trim() || '');
     formData.append('doctor_id', String(docId));
-    formData.append('appointment_date', payload.appointmentDate || new Date().toISOString().split('T')[0]);
+    formData.append('appointment_date', payload.appointmentDate || getLocalISODate());
     formData.append('appointment_time', to24HourTime(payload.appointmentTime));
     formData.append('is_emergency', 'false');
     formData.append('consultation_source', payload.consultationSource || 'consult_later');
@@ -174,7 +175,7 @@ export async function submitAppointment(payload) {
       emergency_contact_name: payload.emergencyContactName?.trim() || '',
       emergency_contact_phone: payload.emergencyContactPhone?.trim() || '',
       doctor_id: docId,
-      appointment_date: payload.appointmentDate || new Date().toISOString().split('T')[0],
+      appointment_date: payload.appointmentDate || getLocalISODate(),
       appointment_time: to24HourTime(payload.appointmentTime),
       is_emergency: false,
       consultation_source: payload.consultationSource || 'consult_later',

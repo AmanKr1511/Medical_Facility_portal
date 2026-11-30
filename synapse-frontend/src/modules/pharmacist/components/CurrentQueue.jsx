@@ -16,7 +16,7 @@ export default function CurrentQueue({
   return (
     <ul className="queue">
       {entries.map((entry, index) => {
-        const isDone = completedIds.has(entry.id);
+        const isDone = completedIds.has(entry.id) || entry.status === 'DISPENSED';
         return (
           <li
             key={entry.id}

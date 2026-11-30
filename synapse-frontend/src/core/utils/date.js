@@ -1,3 +1,11 @@
+/** Local YYYY-MM-DD string (avoids UTC off-by-one around midnight). */
+export function getLocalISODate(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 /** "2026-10-12" -> Date at local midnight (avoids UTC off-by-one). */
 function parseIsoDay(iso) {
   const [y, m, d] = iso.split('-').map(Number);

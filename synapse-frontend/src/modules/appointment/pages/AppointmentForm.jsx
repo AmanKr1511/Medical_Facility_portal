@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Icon, LogoMark } from '../../../core/ui';
-import { formatDate } from '../../../core/utils/date';
+import { formatDate, getLocalISODate } from '../../../core/utils/date';
 import { submitAppointment, getConsultationQrSession, checkUploadSessionStatus } from '../services/appointmentService';
 import { DEPARTMENTS } from '../services/mock';
 import '../appointment.css';
@@ -18,7 +18,7 @@ export default function AppointmentForm() {
   const doctorInfo = location.state || {
     doctorId: 'doc-meera',
     doctorName: 'Dr. Meera Iyer',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalISODate(),
     time: '10:15 AM',
   };
 
