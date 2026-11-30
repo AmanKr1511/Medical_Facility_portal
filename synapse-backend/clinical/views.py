@@ -6,6 +6,7 @@ Doctor-facing and patient-facing clinical endpoints.
 import base64
 import hashlib
 import io
+import re
 import secrets
 from datetime import timedelta
 import qrcode
@@ -14,6 +15,7 @@ from django.db import transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.crypto import get_random_string
 from rest_framework import generics, status
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.response import Response
@@ -81,32 +83,51 @@ class PublicAppointmentBookView(APIView):
         data = serializer.validated_data
         email = data["email"].strip().lower()
 
+        try:
+            doctor = DoctorProfile.objects.get(pk=data["doctor_id"])
+        except DoctorProfile.DoesNotExist:
+            return Response({"detail": "Selected doctor not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        raw_password = None
         with transaction.atomic():
             # Find or create user
             user, created = User.objects.get_or_create(
                 email=email,
                 defaults={"role": UserRole.STUDENT},
             )
+            if created:
+                raw_password = get_random_string(
+                    10,
+                    allowed_chars="abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789",
+                )
+                user.set_password(raw_password)
+                user.save(update_fields=["password"])
 
-            roll_no = data.get("entry_number") or f"WALK-{timezone.now().strftime('%Y%m%d%H%M%S')}"
+            raw_entry = (data.get("entry_number") or "").strip()
+            if raw_entry and not StudentProfile.objects.filter(roll_no=raw_entry).exclude(user=user).exists():
+                roll_no = raw_entry
+            else:
+                roll_no = f"WALK-{timezone.now().strftime('%Y%m%d%H%M%S')}-{get_random_string(4).upper()}"
 
             student_profile, _ = StudentProfile.objects.get_or_create(
                 user=user,
                 defaults={
                     "name": data["name"],
                     "roll_no": roll_no,
-                    "department": data.get("department", "General"),
+                    "department": data.get("department") or "General",
                     "program": "Visitor / Walk-in",
-                    "gender": data.get("gender", ""),
-                    "allergies": data.get("allergies", ""),
-                    "past_illness": data.get("past_illness", ""),
+                    "phone": data.get("phone") or "",
+                    "gender": data.get("gender") or "",
+                    "allergies": data.get("allergies") or "",
+                    "past_illness": data.get("past_illness") or "",
+                    "emergency_contact_name": (
+                        data.get("emergency_contact_name")
+                        or data.get("father_or_husband_name")
+                        or ""
+                    ),
+                    "emergency_contact_phone": data.get("emergency_contact_phone") or "",
                 },
             )
-
-            try:
-                doctor = DoctorProfile.objects.get(pk=data["doctor_id"])
-            except DoctorProfile.DoesNotExist:
-                return Response({"detail": "Selected doctor not found."}, status=status.HTTP_404_NOT_FOUND)
 
             # Assign sequential token
             from django.db.models import Max
@@ -222,16 +243,29 @@ class PublicAppointmentBookView(APIView):
                 medical_record.diagnostic_reports = uploaded_reports
                 medical_record.save(update_fields=["diagnostic_reports", "updated_at"])
 
-            # Trigger async booking confirmation email
-            try:
-                from .tasks import send_appointment_confirmation_email
-                send_appointment_confirmation_email.delay(appointment.id)
-            except Exception:
-                pass
+        # Trigger async/fallback emails after transaction commits
+        try:
+            from .tasks import (
+                dispatch_celery_task,
+                send_appointment_confirmation_email,
+                send_new_patient_credentials_email,
+            )
+
+            if created and raw_password:
+                dispatch_celery_task(
+                    send_new_patient_credentials_email,
+                    user.id,
+                    raw_password,
+                    appointment.id,
+                )
+            dispatch_celery_task(send_appointment_confirmation_email, appointment.id)
+        except Exception:
+            pass
 
         return Response(
             {
                 "success": True,
+                "account_created": created,
                 "opd_number": opd_number,
                 "token_number": token_number,
                 "appointment_id": appointment.id,
@@ -255,8 +289,8 @@ class AppointmentBookView(generics.CreateAPIView):
     def perform_create(self, serializer):
         appointment = serializer.save()
         try:
-            from .tasks import send_appointment_confirmation_email
-            send_appointment_confirmation_email.delay(appointment.id)
+            from .tasks import dispatch_celery_task, send_appointment_confirmation_email
+            dispatch_celery_task(send_appointment_confirmation_email, appointment.id)
         except Exception:
             pass
 
@@ -303,7 +337,7 @@ class DoctorQueueView(generics.ListAPIView):
                 doctor=self.request.user.doctor_profile,
             )
             .exclude(status="CANCELLED")
-            .select_related("student", "doctor", "medical_record", "prescription")
+            .select_related("student__user", "doctor", "medical_record", "prescription")
             .prefetch_related("prescription__medicines__medicine")
             .order_by("-is_emergency", "token_number", "id")
         )
@@ -442,9 +476,184 @@ class SubmitConsultationView(APIView):
             appointment.status = "COMPLETED"
             appointment.save(update_fields=["status"])
 
+        delivery_target = (data.get("delivery_target") or "").strip().lower()
+        if delivery_target == "pharmacist":
+            delivery_target = "pharmacy"
+        if data.get("send_slip_email") and delivery_target in ("patient", "both"):
+            recipient_email = (
+                data.get("patient_email")
+                or getattr(appointment.student.user, "email", "")
+                or ""
+            ).strip()
+            if recipient_email:
+                try:
+                    from .tasks import dispatch_celery_task, send_opd_slip_pdf_email
+
+                    dispatch_celery_task(
+                        send_opd_slip_pdf_email,
+                        appointment.id,
+                        recipient_email,
+                        {
+                            "diagnosis": data["diagnosis"],
+                            "examination": data["examination"],
+                            "notes": data["doctor_notes"],
+                            "selected_tests": data["selected_tests"],
+                            "medicines": data["medicines"],
+                        },
+                    )
+                except Exception:
+                    pass
+
         return Response(
             {"success": True, "message": "Consultation finalized.", "record_id": record.id},
             status=status.HTTP_201_CREATED,
+        )
+
+
+def _extract_slip_payload(raw_data):
+    """Build a JSON-serializable slip_payload dict from request payload."""
+    payload = {}
+    nested = raw_data.get("slip_payload")
+    if isinstance(nested, dict):
+        payload.update(nested)
+
+    slip_keys = (
+        "patientName",
+        "patient_name",
+        "opdNumber",
+        "opd_number",
+        "tokenNumber",
+        "token_number",
+        "date",
+        "time",
+        "diagnosis",
+        "examination",
+        "prescriptions",
+        "medicines",
+        "tests",
+        "selectedTests",
+        "selected_tests",
+        "notes",
+        "doctor_notes",
+        "complaints",
+        "doctorName",
+        "doctor_name",
+        "age",
+        "gender",
+        "institutionId",
+        "roll_no",
+        "courseDepartment",
+        "department",
+        "fatherHusbandName",
+        "father_husband_name",
+        "patientCategory",
+        "patient_category",
+        "allergies",
+    )
+    for key in slip_keys:
+        if key in raw_data and raw_data.get(key) is not None and key not in payload:
+            payload[key] = raw_data.get(key)
+    return payload
+
+
+class SendOpdSlipView(APIView):
+    """
+    POST /api/clinical/appointments/<int:appointment_id>/send-slip/
+    Accepts delivery target ("patient", "pharmacy", or "both"), optional patient email
+    (falling back to appointment.student.user.email), and optional slip details.
+    When target is "patient" or "both", generates OPD_Slip_<opd_number>.pdf and
+    dispatches send_opd_slip_pdf_email via Celery (with synchronous fallback).
+    """
+    permission_classes = [IsDoctor]
+
+    def post(self, request, appointment_id):
+        try:
+            appointment = (
+                Appointment.objects.select_related(
+                    "student__user", "doctor", "medical_record", "prescription"
+                )
+                .prefetch_related("prescription__medicines__medicine")
+                .get(pk=appointment_id, doctor=request.user.doctor_profile)
+            )
+        except Appointment.DoesNotExist:
+            return Response({"detail": "Appointment not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        raw_target = (
+            request.data.get("delivery_target")
+            or request.data.get("deliveryOption")
+            or request.data.get("delivery_option")
+            or request.data.get("target")
+            or "both"
+        )
+        delivery_target = str(raw_target).strip().lower()
+        if delivery_target == "pharmacist":
+            delivery_target = "pharmacy"
+
+        if delivery_target not in ("patient", "pharmacy", "both"):
+            return Response(
+                {"detail": "Invalid delivery target. Expected 'patient', 'pharmacy', or 'both'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if delivery_target == "pharmacy":
+            return Response(
+                {
+                    "success": True,
+                    "emailed": False,
+                    "delivery_target": "pharmacy",
+                    "opd_number": appointment.opd_number,
+                    "message": "Delivery target is pharmacy only; no patient email sent.",
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        provided_email = (
+            request.data.get("patient_email")
+            or request.data.get("patientEmail")
+            or request.data.get("recipient_email")
+            or request.data.get("email")
+            or ""
+        )
+        recipient_email = str(provided_email).strip() or (
+            getattr(appointment.student.user, "email", "") or ""
+        ).strip()
+
+        if not recipient_email:
+            return Response(
+                {"detail": "No patient email address available for this appointment."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        slip_payload = _extract_slip_payload(request.data)
+        raw_opd = (
+            slip_payload.get("opdNumber")
+            or slip_payload.get("opd_number")
+            or appointment.opd_number
+            or str(appointment.id)
+        )
+        safe_opd = re.sub(r"[^A-Za-z0-9_-]+", "_", str(raw_opd)).strip("_") or str(appointment.id)
+        filename = f"OPD_Slip_{safe_opd}.pdf"
+
+        from .tasks import dispatch_celery_task, send_opd_slip_pdf_email
+
+        dispatch_celery_task(
+            send_opd_slip_pdf_email,
+            appointment.id,
+            recipient_email,
+            slip_payload,
+        )
+
+        return Response(
+            {
+                "success": True,
+                "emailed": True,
+                "delivery_target": delivery_target,
+                "recipient_email": recipient_email,
+                "opd_number": appointment.opd_number,
+                "filename": filename,
+                "message": f"OPD slip PDF ({filename}) sent to {recipient_email}.",
+            },
+            status=status.HTTP_200_OK,
         )
 
 

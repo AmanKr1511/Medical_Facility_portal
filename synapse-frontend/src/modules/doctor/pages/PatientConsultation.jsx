@@ -25,6 +25,7 @@ import {
 } from '../services/doctorStore';
 import {
   fetchDoctorQueue,
+  sendBackendOpdSlip,
   submitBackendConsultation,
   updateBackendAppointmentStatus,
 } from '../services/doctorService';
@@ -506,6 +507,35 @@ export default function PatientConsultation() {
       }
     }
 
+    const sendToPatient =
+      opdPayload.deliveryOption === 'patient' || opdPayload.deliveryOption === 'both';
+    let slipEmailResult = null;
+    let slipEmailError = null;
+
+    if (sendToPatient && /^\d+$/.test(String(appointment.id))) {
+      try {
+        slipEmailResult = await sendBackendOpdSlip(appointment.id, {
+          delivery_target: opdPayload.deliveryOption,
+          patient_email: appointment.patientEmail || opdPayload.patientEmail || '',
+          slip_payload: {
+            ...opdPayload,
+            opdNumber: appointment.opdNumber || opdPayload.opdNumber || '',
+            tokenNumber: appointment.tokenNumber || '',
+            complaints: appointment.complaints,
+            age: appointment.age,
+            gender: appointment.gender,
+            institutionId: appointment.institutionId,
+            courseDepartment: appointment.courseDepartment,
+            fatherHusbandName: appointment.fatherHusbandName,
+            patientCategory: appointment.patientCategory,
+            allergies: appointment.allergies,
+          },
+        });
+      } catch (err) {
+        slipEmailError = err?.message || 'Could not email OPD slip PDF.';
+      }
+    }
+
     // 2. Update local doctorStore appointment record & route OPD Slip
     updateAppointmentConsultation(appointment.id, {
       examination,
@@ -515,7 +545,7 @@ export default function PatientConsultation() {
       notes,
     });
 
-    finalizeOpdSlip(appointment.id, opdPayload, opdPayload.deliveryOption);
+    finalizeOpdSlip(appointment.id, opdPayload, opdPayload.deliveryOption, slipEmailResult);
 
     setShowOpdModal(false);
 
@@ -527,8 +557,15 @@ export default function PatientConsultation() {
         ? 'patient'
         : 'both pharmacist and patient';
 
+    let notice = `OPD Slip finalized and sent to ${destinationLabel}.`;
+    if (slipEmailResult?.emailed && slipEmailResult?.recipient_email) {
+      notice = `OPD Slip finalized, sent to ${destinationLabel}, and PDF emailed to ${slipEmailResult.recipient_email}.`;
+    } else if (slipEmailError) {
+      notice = `OPD Slip finalized, but patient email delivery failed (${slipEmailError}).`;
+    }
+
     navigate('/doctor', {
-      state: { notice: `OPD Slip finalized and sent to ${destinationLabel}.` },
+      state: { notice },
     });
   };
 

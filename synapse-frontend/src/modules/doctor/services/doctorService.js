@@ -44,6 +44,7 @@ export function mapBackendAppointment(item, index = 0) {
     sNo: index + 1,
     tokenNumber: item.token_number,
     patientName: item.patient_name,
+    patientEmail: item.patient_email || '',
     patientCategory: item.patient_category || 'Student',
     detailsSub: `${item.opd_number || 'OPD'} | ${age}y | ${gender}`,
     age,
@@ -102,6 +103,13 @@ export async function submitBackendConsultation(appointmentId, payload) {
     throw new Error('Cannot submit mock appointment to backend.');
   }
   return api.post(`/clinical/appointments/${appointmentId}/consultation/`, payload);
+}
+
+export async function sendBackendOpdSlip(appointmentId, payload) {
+  if (!/^\d+$/.test(String(appointmentId))) {
+    return null;
+  }
+  return api.post(`/clinical/appointments/${appointmentId}/send-slip/`, payload);
 }
 
 export async function getDoctorInfo() {

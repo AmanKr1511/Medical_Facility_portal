@@ -71,6 +71,7 @@ class AppointmentBookSerializer(serializers.ModelSerializer):
 class AppointmentListSerializer(serializers.ModelSerializer):
     """Doctor's queue and student's appointment list view."""
     patient_name = serializers.CharField(source="student.name")
+    patient_email = serializers.EmailField(source="student.user.email", read_only=True)
     roll_no = serializers.CharField(source="student.roll_no")
     doctor_name = serializers.CharField(source="doctor.name", read_only=True)
     doctor_specialization = serializers.CharField(source="doctor.specialization", read_only=True)
@@ -97,7 +98,7 @@ class AppointmentListSerializer(serializers.ModelSerializer):
         model = Appointment
         fields = [
             "id", "token_number", "opd_number", "doctor_name", "doctor_specialization",
-            "patient_name", "roll_no", "patient_category",
+            "patient_name", "patient_email", "roll_no", "patient_category",
             "age", "gender", "department", "program", "hostel", "phone",
             "allergies", "current_medicines", "past_illness", "father_husband_name",
             "appointment_date", "appointment_time",
@@ -209,6 +210,14 @@ class ConsultationWriteSerializer(serializers.Serializer):
     )
     medicines = PrescriptionMedicineWriteSerializer(many=True, required=False, default=list)
     deliver_to_pharmacy = serializers.BooleanField(default=True)
+    delivery_target = serializers.ChoiceField(
+        choices=["patient", "pharmacy", "pharmacist", "both"],
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    patient_email = serializers.EmailField(required=False, allow_blank=True, default="")
+    send_slip_email = serializers.BooleanField(required=False, default=False)
 
 
 class MedicalRecordSerializer(serializers.ModelSerializer):
@@ -297,6 +306,9 @@ class PublicAppointmentBookSerializer(serializers.Serializer):
     appointment_date = serializers.DateField()
     appointment_time = serializers.TimeField()
     is_emergency = serializers.BooleanField(default=False)
+    phone = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
+    emergency_contact_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    emergency_contact_phone = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
     report_file = serializers.FileField(required=False, allow_null=True)
     report_name = serializers.CharField(required=False, allow_blank=True, default="")
     report_type = serializers.CharField(required=False, allow_blank=True, default="Lab Report")

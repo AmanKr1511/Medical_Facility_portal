@@ -25,6 +25,7 @@ from .views import (
     PublicAppointmentBookView,
     QRFileUploadView,
     QRUploadSessionView,
+    SendOpdSlipView,
     StudentAppointmentListView,
     SubmitConsultationView,
 )
@@ -39,6 +40,7 @@ urlpatterns = [
     path("appointments/public/", PublicAppointmentBookView.as_view(), name="clinical-appointment-public"),
     path("appointments/<int:pk>/status/", AppointmentStatusUpdateView.as_view(), name="clinical-appointment-status"),
     path("appointments/<int:appointment_id>/consultation/", SubmitConsultationView.as_view(), name="clinical-consultation"),
+    path("appointments/<int:appointment_id>/send-slip/", SendOpdSlipView.as_view(), name="clinical-appointment-send-slip"),
 
     # Doctor queue
     path("queue/", DoctorQueueView.as_view(), name="clinical-doctor-queue"),

@@ -25,18 +25,24 @@ export default function OpdSlipModal({
 
   const handleConfirmFinalize = async (deliveryOption = 'both') => {
     setIsFinalizing(true);
-    await onFinalize({
-      deliveryOption,
-      patientName: appointment.patientName,
-      date: appointment.date,
-      time: appointment.time,
-      diagnosis: consultationData.diagnosis,
-      prescriptions: consultationData.prescriptions,
-      examination: consultationData.examination,
-      tests: consultationData.selectedTests,
-      notes: consultationData.notes,
-      doctorName,
-    });
+    try {
+      await onFinalize({
+        deliveryOption,
+        patientName: appointment.patientName,
+        patientEmail: appointment.patientEmail || '',
+        opdNumber: appointment.opdNumber || '',
+        date: appointment.date,
+        time: appointment.time,
+        diagnosis: consultationData.diagnosis,
+        prescriptions: consultationData.prescriptions,
+        examination: consultationData.examination,
+        tests: consultationData.selectedTests,
+        notes: consultationData.notes,
+        doctorName,
+      });
+    } finally {
+      setIsFinalizing(false);
+    }
   };
 
   // Checkbox categories
