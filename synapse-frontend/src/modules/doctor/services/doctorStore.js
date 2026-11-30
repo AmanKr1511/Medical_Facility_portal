@@ -278,7 +278,7 @@ export function updateAppointmentConsultation(id, updates) {
   return updated.find((a) => String(a.id) === String(id));
 }
 
-export function finalizeOpdSlip(appointmentId, opdData, deliveryOption) {
+export function finalizeOpdSlip(appointmentId, opdData, deliveryOption, extraMeta = {}) {
   // 1. Mark appointment as completed
   const appointments = getAppointments().map((a) => {
     if (String(a.id) === String(appointmentId)) {
@@ -288,6 +288,8 @@ export function finalizeOpdSlip(appointmentId, opdData, deliveryOption) {
         finalizedOpdSlip: {
           ...opdData,
           deliveryOption,
+          emailDispatched: Boolean(extraMeta?.emailed),
+          recipientEmail: extraMeta?.recipient_email || opdData.patientEmail || '',
           finalizedAt: new Date().toISOString(),
         },
       };
@@ -302,8 +304,10 @@ export function finalizeOpdSlip(appointmentId, opdData, deliveryOption) {
     id: `slip-${Date.now()}`,
     appointmentId,
     patientName: opdData.patientName,
+    patientEmail: extraMeta?.recipient_email || opdData.patientEmail || '',
     date: opdData.date,
     deliveryOption,
+    emailDispatched: Boolean(extraMeta?.emailed),
     data: opdData,
   });
   save(OPD_SLIPS_KEY, slips);

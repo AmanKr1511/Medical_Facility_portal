@@ -285,6 +285,44 @@ export default function AppointmentForm() {
               <strong>{submittedData.opdNumber || submittedData.appointmentId}</strong>
             </div>
 
+            {submittedData.accountCreated ? (
+              <div
+                style={{
+                  margin: '12px auto 4px',
+                  maxWidth: 560,
+                  padding: '10px 14px',
+                  borderRadius: 8,
+                  background: '#ecfdf5',
+                  border: '1px solid #a7f3d0',
+                  color: '#065f46',
+                  fontSize: '0.9rem',
+                  textAlign: 'center',
+                }}
+              >
+                A SYNapse patient account has been created for you. Your login email and generated
+                password have been sent to <strong>{submittedData.data.email}</strong>.
+              </div>
+            ) : (
+              submittedData.data?.email && (
+                <div
+                  style={{
+                    margin: '12px auto 4px',
+                    maxWidth: 560,
+                    padding: '10px 14px',
+                    borderRadius: 8,
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    color: '#1e3a8a',
+                    fontSize: '0.9rem',
+                    textAlign: 'center',
+                  }}
+                >
+                  Booking confirmation details have been sent to{' '}
+                  <strong>{submittedData.data.email}</strong>.
+                </div>
+              )
+            )}
+
             <div className="appt-summary-grid">
               <div className="appt-summary-card">
                 <h3 className="appt-summary-head">Clinical Appointment</h3>

@@ -207,6 +207,7 @@ export async function submitAppointment(payload) {
       id: appointmentId,
       sNo: 1,
       patientName: payload.name,
+      patientEmail: payload.email?.trim() || '',
       patientCategory: payload.department ? 'Student / Staff' : 'General Patient',
       detailsSub: `OPD - General Medicine | ${payload.age}y | ${payload.gender}`,
       age: Number(payload.age) || 21,
@@ -253,12 +254,14 @@ export async function submitAppointment(payload) {
 
   return {
     success: true,
+    accountCreated: Boolean(response.account_created),
     opdNumber,
     appointmentId,
     reports: returnedReports,
     data: {
       ...payload,
       opdNumber,
+      accountCreated: Boolean(response.account_created),
       status: response.status || 'CONFIRMED',
       createdAt: new Date().toISOString(),
       reports: returnedReports,
